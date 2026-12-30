@@ -1,0 +1,37 @@
+<resources>
+    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:colorAccent">#F93D63</item>
+        <item name="android:windowBackground">#2D293A</item>
+        <item name="android:statusBarColor">#2D293A</item>
+        <item name="android:navigationBarColor">#14121B</item>
+        <item name="android:colorBackground">#2D293A</item>
+        <item name="android:textColorPrimary">#FFFFFF</item>
+        <item name="android:textColorSecondary">#BDB9C5</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+
+    <!-- 浅色 Material 3 主题使用：对话框、输入框和系统控件跟随浅色。
+         具体颜色由 UiThemeLoader 在代码里设置，这里只给系统控件一个中性的浅色底。 -->
+    <style name="AppTheme.Light" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#CF2850</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+
+    <style name="QueueDrawerLeft">
+        <item name="android:windowEnterAnimation">@anim/queue_in_left</item>
+        <item name="android:windowExitAnimation">@anim/queue_out_left</item>
+    </style>
+
+    <style name="QueueDrawerRight">
+        <item name="android:windowEnterAnimation">@anim/queue_in_right</item>
+        <item name="android:windowExitAnimation">@anim/queue_out_right</item>
+    </style>
+</resources>

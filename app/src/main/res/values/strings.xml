@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">飞牛音乐Go</string>
+    <string name="album_count">共 %1$d 张</string>
+    <string name="artist_count">共 %1$d 位</string>
+    <string name="strategy_summary">%1$s · %2$s</string>
+    <string name="playback_retry">%1$s　·　点击重试</string>
+</resources>

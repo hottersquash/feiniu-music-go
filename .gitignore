@@ -1,0 +1,62 @@
+# Gradle and Android build output
+.gradle/
+.kotlin/
+**/build/
+captures/
+.externalNativeBuild/
+.cxx/
+local.properties
+
+# IDE and workspace files
+.idea/
+*.iml
+.vscode/
+*.code-workspace
+
+# Signing, secrets, and local environment
+*.apk
+*.aab
+*.ap_
+*.dex
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+keystore.properties
+signing.properties
+.env
+.env.*
+!.env.example
+
+# Local checks, reports, backups, and temporary files
+.checks/
+.playwright-mcp/
+/.codex/
+/.agents/
+*.log
+*.tmp
+*.bak
+*.orig
+*.rej
+*.hprof
+*~
+
+# Local progress, plan, and handover documents
+/PROJECT_PROGRESS_AND_MIGRATION.md
+/PROGRESS*
+/PLAN*
+/TODO*
+/NOTES*
+*.progress.md
+*.plan.md
+*-progress.md
+*-plan.md
+*_progress.md
+*_plan.md
+
+# Operating system junk
+.DS_Store
+Thumbs.db
+Desktop.ini
