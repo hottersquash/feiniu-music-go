@@ -1,0 +1,129 @@
+name: Android release
+on:
+  push:
+    tags: ['v*.*.*']
+permissions:
+  contents: read
+concurrency:
+  group: android-production
+  cancel-in-progress: false
+jobs:
+  build:
+    if: >-
+      github.repository == 'hottersquash/feiniu-music-go' &&
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner &&
+      github.ref_protected && github.event.created && !github.event.deleted && !github.event.forced
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check tag, ancestry, version and release history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "$GITHUB_REF^{commit}")"
+          git merge-base --is-ancestor HEAD origin/main
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > releases.json
+          python3 ci/release.py check "$GITHUB_REF_NAME"
+      - name: Test and build without credentials
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s ci
+          bash tests/update-server.sh
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          ./gradlew --no-daemon -PsignLocally=false :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
+          python3 ci/release.py unsigned "$GITHUB_REF_NAME"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: unsigned
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  # A fresh runner, no repo checkout or Gradle. Only the signing step receives environment secrets.
+  sign:
+    needs: build
+    environment: android-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: unsigned
+      - name: Prepare Android signing tool
+        run: sdkmanager "build-tools;35.0.0"
+      - name: Sign and verify official certificate
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${KEYSTORE_BASE64:?Missing keystore}" "${KEYSTORE_PASSWORD:?Missing password}"
+          : "${KEY_ALIAS:?Missing alias}" "${KEY_PASSWORD:?Missing key password}"
+          key=$(mktemp "$RUNNER_TEMP/keystore.XXXXXXXX")
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key"
+          unset KEYSTORE_BASE64
+          apk="FeiniuMusicGo-${GITHUB_REF_NAME#v}.apk"
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$signer" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KEYSTORE_PASSWORD \
+            --key-pass env:KEY_PASSWORD --out "$apk" app-release-unsigned.apk
+          actual=$("$signer" verify --print-certs "$apk" | awk '/certificate SHA-256 digest:/ {print $NF}')
+          test "$actual" = "81df4bd01d589d3ca5c1dfdfbe5a7cc4a0e65568fc1166b81d847459f16af42b"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: signed
+          path: FeiniuMusicGo-*.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: signed
+          path: release-artifacts
+      - name: Recheck revision and prepare manifest from signed bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sdkmanager "build-tools;35.0.0"
+          git merge-base --is-ancestor HEAD origin/main
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "$GITHUB_REF^{commit}")"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > releases.json
+          python3 ci/release.py check "$GITHUB_REF_NAME"
+          python3 ci/release.py signed "$GITHUB_REF_NAME"
+      - name: Publish only after both attachments are uploaded
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: release-artifacts
+        run: |
+          set -euo pipefail
+          apk="FeiniuMusicGo-${GITHUB_REF_NAME#v}.apk"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "飞牛音乐 Go ${GITHUB_REF_NAME#v}" \
+            --notes-file notes.md "$apk" update.json
+          gh release view "$GITHUB_REF_NAME" --json assets | jq -e --arg apk "$apk" \
+            '([.assets[].name] | sort) == ([$apk,"update.json"] | sort)'
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest

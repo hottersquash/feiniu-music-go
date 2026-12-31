@@ -58,7 +58,12 @@ import dev.feiniumusicgo.data.PlaylistDetail
 import dev.feiniumusicgo.data.QueueCursor
 import dev.feiniumusicgo.data.ServerPlaylist
 import dev.feiniumusicgo.data.Song
-import dev.feiniumusicgo.data.UpdateResult
+import dev.feiniumusicgo.data.UpdateStatus
+import android.net.Uri
+import android.provider.Settings
+import android.text.format.Formatter
+import android.widget.ProgressBar
+import androidx.core.content.FileProvider
 import dev.feiniumusicgo.playback.PLAYBACK_ERROR
 import dev.feiniumusicgo.playback.PlaybackService
 import dev.feiniumusicgo.playback.ShuffleStrategy
@@ -4426,57 +4431,112 @@ class MainActivity : Activity(), CarLayoutHost {
 
     private fun buildUpdatesCard(): View {
         val updates = app.updates
-        val status = label("", 13f, colors.onSurfaceVariant).apply {
+        val toggle = themedSwitch(updates.enabled) { updates.enabled = it }.apply {
+            id = R.id.app_updates_enabled
+            contentDescription = "允许版本更新"
+            isEnabled = updates.configured
+        }
+        val status = label("", 14f, colors.onSurfaceVariant).apply {
             id = R.id.app_update_status
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            setPadding(dp(4), dp(12), dp(4), dp(8))
         }
-        lateinit var checkButton: TextView
-        fun showStatus(message: String = "不会自动下载或安装", checking: Boolean = false) {
-            val enabled = updates.enabled
-            status.text = if (enabled) message else "版本更新已关闭"
-            checkButton.isEnabled = enabled && !checking
-        }
-
-        checkButton = UiKit.button(this, colors, "检查更新", UiButtonStyle.TONAL) {
-            showStatus("正在检查更新…", checking = true)
-            pageJob = scope.launch {
-                val message = try {
-                    when (val result = updates.check()) {
-                        UpdateResult.Disabled -> "版本更新已关闭"
-                        UpdateResult.NotConfigured -> "更新服务暂未接入"
-                        UpdateResult.UpToDate -> "已是最新版本"
-                        is UpdateResult.Available -> "发现新版本 ${result.version.name}"
-                    }
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (_: Exception) {
-                    "检查更新失败，请稍后重试"
-                }
-                if (isActive) showStatus(message)
-            }
+        val details = label("", 14f).apply { setPadding(dp(4), 0, dp(4), dp(12)) }
+        val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+        val check = UiKit.button(this, colors, "检查更新", UiButtonStyle.TONAL) {
+            updates.check()
         }.apply {
             id = R.id.check_for_updates
             minHeight = dp(48)
         }
-        val toggle = themedSwitch(updates.enabled) { enabled ->
-            updates.enabled = enabled
-            if (!enabled) pageJob?.cancel()
-            showStatus()
-        }.apply {
-            id = R.id.app_updates_enabled
-            contentDescription = "允许版本更新"
+        val action = UiKit.button(this, colors, "下载更新") {
+            when (updates.updates.value.status) {
+                UpdateStatus.DOWNLOADING -> updates.cancel()
+                UpdateStatus.READY -> installUpdate()
+                else -> updates.download()
+            }
+        }.apply { minHeight = dp(48) }
+
+        pageJob = scope.launch {
+            updates.updates.collect { state ->
+                val phase = state.status
+                val release = state.release
+                val message = when {
+                    !updates.configured -> "此安装包没有匹配的更新源或签名"
+                    !updates.enabled -> "版本更新已关闭"
+                    else -> when (phase) {
+                        UpdateStatus.IDLE -> "只在你点击时检查，不会自动下载或安装"
+                        UpdateStatus.DISABLED -> "版本更新已关闭"
+                        UpdateStatus.NOT_CONFIGURED -> "未配置更新服务"
+                        UpdateStatus.CHECKING -> "正在检查更新…"
+                        UpdateStatus.NETWORK_ERROR -> "无法连接更新服务，请检查网络后重试"
+                        UpdateStatus.INVALID -> "更新信息异常，请稍后重试"
+                        UpdateStatus.EXPIRED -> "更新信息已过期，请稍后重新检查"
+                        UpdateStatus.PAUSED -> "更新服务已暂停"
+                        UpdateStatus.EMPTY -> "暂无可用发行版"
+                        UpdateStatus.CURRENT -> "已是最新版本"
+                        UpdateStatus.REVOKED -> "请等待修复版本，当前应用可继续使用"
+                        UpdateStatus.INCOMPATIBLE -> "新版需要更高的 Android 版本"
+                        UpdateStatus.AVAILABLE -> "发现新版本"
+                        UpdateStatus.DOWNLOADING -> "正在下载 ${state.progress}%"
+                        UpdateStatus.VERIFYING -> "正在核对安装包和签名…"
+                        UpdateStatus.DOWNLOAD_FAILED -> "下载失败，请检查网络和可用空间后重试"
+                        UpdateStatus.REJECTED -> "安装包校验失败，文件已删除"
+                        UpdateStatus.READY -> "校验通过，安装时需要系统确认"
+                    }
+                }
+                status.text = if (state.revoked) "当前版本已撤回，请尽快升级。\n$message" else message
+                details.visibility = if (release == null) View.GONE else View.VISIBLE
+                if (release != null) {
+                    val size = Formatter.formatFileSize(this@MainActivity, release.fileSize)
+                    details.text = getString(
+                        R.string.update_details, release.version.name, size, release.date,
+                        release.changelog.joinToString("\n") { "• $it" },
+                    )
+                }
+                progress.visibility = if (phase == UpdateStatus.DOWNLOADING) View.VISIBLE else View.GONE
+                progress.progress = state.progress
+                check.isEnabled = updates.enabled && phase !in listOf(
+                    UpdateStatus.CHECKING, UpdateStatus.DOWNLOADING, UpdateStatus.VERIFYING,
+                )
+                val caption = when (phase) {
+                    UpdateStatus.AVAILABLE -> "下载更新"
+                    UpdateStatus.DOWNLOADING -> "取消下载"
+                    UpdateStatus.DOWNLOAD_FAILED, UpdateStatus.REJECTED -> "重新下载"
+                    UpdateStatus.READY -> "安装更新"
+                    else -> null
+                }
+                action.visibility = if (caption == null) View.GONE else View.VISIBLE
+                action.text = caption
+            }
         }
-        showStatus()
         return card().apply {
             addView(settingRow(R.drawable.ic_refresh, "允许版本更新", "当前版本 ${updates.current.name}", toggle) {
-                toggle.performClick()
+                if (toggle.isEnabled) toggle.performClick()
             })
-            addView(row().apply {
-                setPadding(dp(4), dp(8), dp(4), 0)
-                addView(status, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(12) })
-                addView(checkButton)
+            addView(status)
+            addView(details)
+            addView(progress)
+            addView(action, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+            addView(check, LinearLayout.LayoutParams(-1, -2))
+        }
+    }
+
+    private fun installUpdate() {
+        val apk = app.updates.readyFile() ?: return
+        try {
+            if (!packageManager.canRequestPackageInstalls()) {
+                toast("请允许此应用安装更新，返回后再次点击安装")
+                startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                return
+            }
+            val uri = FileProvider.getUriForFile(this, "$packageName.updates", apk)
+            startActivity(Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             })
+        } catch (_: Exception) {
+            toast("当前设备无法启动安装程序，现有版本仍可使用")
         }
     }
 

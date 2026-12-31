@@ -56,6 +56,17 @@ signing.properties
 *_progress.md
 *_plan.md
 
+# Local updater deployment state
+/deploy/update/config.json
+/deploy/update/bin/
+/deploy/update/public/
+/deploy/update/cache/
+/deploy/update/logs/
+/release-artifacts/
+/releases.json
+__pycache__/
+*.pyc
+
 # Operating system junk
 .DS_Store
 Thumbs.db

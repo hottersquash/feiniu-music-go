@@ -25,6 +25,18 @@
 
 能不能用语音点歌，取决于车机是否把指令交给这个 App。可以先试试「下一首」，再试着说出曲库里的歌名。
 
+## 安装与更新
+
+从 [GitHub Releases](https://github.com/hottersquash/feiniu-music-go/releases) 下载正式版 APK。首次接入更新的版本是 `0.1.1`。已经安装 `0.1.0` 的用户需手动覆盖安装一次，请保留原应用和数据。
+
+打开「设置 → 版本更新」，点击「检查更新」查看新版说明和包大小。确认下载后可取消或重试，切换页面可以继续听歌。下载和校验完成后，点击「安装更新」并根据 Android 提示确认。关闭版本更新后不再发起更新请求。
+
+自行签名的包默认关闭官方更新。维护者可查看[构建说明](docs/build.md)、[发布和缓存部署手册](docs/updates.md)及[版本记录](CHANGELOG.md)。
+
 ## 自己打包
 
-[编译和打包](docs/build.md)里写了怎么跑测试、生成 APK 和给正式版签名。
+使用 JDK 17、Android SDK 35 和仓库内的 Gradle Wrapper。运行 `./gradlew :app:assembleDebug` 即可生成测试包。Windows 使用 `.\gradlew.bat`。
+
+## 许可和兼容性
+
+项目源码使用 [Apache License 2.0](LICENSE)，依赖项及第三方标识保留各自许可和权利。飞牛音乐 Go 是第三方兼容客户端，与飞牛官方无隶属关系。飞牛 Web 接口可能随系统版本变化。
